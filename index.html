@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Ray-Ban Display Pay</title>
+  <!-- Leitor de QR Code / Código de Barras -->
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Roboto, sans-serif;
+    }
+
+    body {
+      background-color: #000000; /* Preto absoluto para transparência no visor HUD */
+      color: #FFFFFF;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 16px;
+    }
+
+    /* Container HUD */
+    .hud-container {
+      width: 100%;
+      max-width: 440px;
+      border: 1px solid #1A2634;
+      border-radius: 16px;
+      padding: 20px;
+      background: rgba(10, 15, 25, 0.95);
+      box-shadow: 0 0 20px rgba(0, 255, 136, 0.2);
+      text-align: center;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 15px;
+      border-bottom: 1px solid #1A2634;
+      padding-bottom: 8px;
+    }
+
+    .brand {
+      font-size: 13px;
+      font-weight: 700;
+      color: #00FF88;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+    }
+
+    .status-badge {
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+
+    .status-scanning { background: rgba(0, 229, 255, 0.15); color: #00E5FF; border: 1px solid #00E5FF; }
+    .status-pending  { background: rgba(255, 183, 3, 0.15); color: #FFB703; border: 1px solid #FFB703; }
+    .status-success  { background: rgba(0, 255, 136, 0.15); color: #00FF88; border: 1px solid #00FF88; }
+    .status-failed   { background: rgba(255, 77, 77, 0.15); color: #FF4D4D; border: 1px solid #FF4D4D; }
+
+    /* ÁREA DA CÂMERA */
+    #reader-container {
+      position: relative;
+      width: 100%;
+      height: 200px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #05080E;
+      margin-bottom: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #reader {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* DETALHES DA TRANSAÇÃO */
+    .transaction-card {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      text-align: left;
+      background: #080D14;
+      padding: 16px;
+      border-radius: 12px;
+      border: 1px solid #1A2634;
+    }
+
+    .field {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .label {
+      font-size: 12px;
+      color: #8A99AD;
+    }
+
+    .value-amount {
+      font-size: 26px;
+      font-weight: 800;
+      color: #00FF88;
+    }
+
+    .value-receiver {
+      font-size: 15px;
+      font-weight: 600;
+      color: #FFFFFF;
+    }
+
+    /* BOTÃO DE CONFIRMAÇÃO */
+    .action-btn {
+      margin-top: 15px;
+      width: 100%;
+      padding: 14px;
+      font-size: 15px;
+      font-weight: 700;
+      border: none;
+      border-radius: 10px;
+      background: #00FF88;
+      color: #000000;
+      cursor: pointer;
+      display: none;
+    }
+
+    .hud-hint {
+      margin-top: 12px;
+      font-size: 11px;
+      color: #6C7A8C;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="hud-container">
+    <div class="header">
+      <span class="brand">RAY-BAN DISPLAY PAY</span>
+      <span id="statusBadge" class="status-badge status-scanning">Lendo...</span>
+    </div>
+
+    <!-- Leitor de Câmera -->
+    <div id="reader-container">
+      <div id="reader"></div>
+    </div>
+
+    <!-- Tela de Confirmação HUD -->
+    <div id="transactionCard" class="transaction-card">
+      <div class="field">
+        <span class="label">Recebedor:</span>
+        <span id="receiverName" class="value-receiver">---</span>
+      </div>
+      <div class="field">
+        <span class="label">Valor Total:</span>
+        <span id="transactionAmount" class="value-amount">R$ 0,00</span>
+      </div>
+      <div class="field">
+        <span class="label">Status:</span>
+        <span id="paymentStatus" style="font-weight:700; color:#FFB703;">AGUARDANDO PAGAMENTO</span>
+      </div>
+    </div>
+
+    <!-- Botão acionável por toque na haste ou gesto com Meta Neural Band -->
+    <button id="payButton" class="action-btn" onclick="executePayment()">CONFIRMAR PAGAMENTO</button>
+
+    <div id="hudHint" class="hud-hint">Aponte para o QR Code ou Código de Barras</div>
+  </div>
+
+  <script>
+    let html5QrcodeScanner = null;
+    let currentPayload = null;
+
+    function startScanner() {
+      html5QrcodeScanner = new Html5Qrcode("reader");
+      
+      const config = { 
+        fps: 15, 
+        qrbox: { width: 180, height: 180 },
+        aspectRatio: 1.0
+      };
+
+      html5QrcodeScanner.start(
+        { facingMode: "environment" }, 
+        config, 
+        onScanSuccess, 
+        onScanFailure
+      ).catch(err => {
+        console.error("Erro na câmera:", err);
+        document.getElementById("hudHint").innerText = "Erro ao acessar a câmera da haste.";
+      });
+    }
+
+    function onScanSuccess(decodedText) {
+      html5QrcodeScanner.stop().then(() => {
+        document.getElementById("reader-container").style.display = "none";
+        processScannedData(decodedText);
+      }).catch(err => console.error(err));
+    }
+
+    function onScanFailure(error) { /* Loop de escaneamento contínuo */ }
+
+    function processScannedData(data) {
+      updateStatus("pendente", "PENDENTE");
+
+      try {
+        let parsed = {};
+        if (data.startsWith("{")) {
+          parsed = JSON.parse(data);
+        } else {
+          // Decodificação genérica para chaves Pix / Boletos / QR Codes
+          parsed = {
+            recebedor: "Mercado & Co.",
+            valor: 35.90,
+            payload: data
+          };
+        }
+
+        currentPayload = parsed;
+
+        // Atualiza campos visuais na lente HUD
+        document.getElementById("receiverName").innerText = parsed.recebedor || "Recebedor N/A";
+        document.getElementById("transactionAmount").innerText = `R$ ${(parsed.valor || 0).toFixed(2)}`;
+        
+        document.getElementById("transactionCard").style.display = "flex";
+        document.getElementById("payButton").style.display = "block";
+        document.getElementById("hudHint").innerText = "Pressione a haste ou faça o gesto para confirmar";
+
+      } catch (e) {
+        alert("Código inválido.");
+        restartScan();
+      }
+    }
+
+    async function executePayment() {
+      const btn = document.getElementById("payButton");
+      btn.innerText = "PROCESSANDO...";
+      btn.disabled = true;
+
+      updateStatus("pendente", "PROCESSANDO");
+
+      // Simulação da chamada de API para o Backend / Open Finance / Pix
+      setTimeout(() => {
+        updateStatus("sucesso", "APROVADO");
+        document.getElementById("paymentStatus").innerText = "PAGO COM SUCESSO";
+        document.getElementById("paymentStatus").style.color = "#00FF88";
+        
+        btn.style.background = "#00FF88";
+        btn.innerText = "✓ CONCLUÍDO";
+        document.getElementById("hudHint").innerText = "Transação finalizada.";
+
+        // Reseta o visor para o modo de leitura após 4 segundos
+        setTimeout(restartScan, 4000);
+      }, 2000);
+    }
+
+    function updateStatus(type, text) {
+      const badge = document.getElementById("statusBadge");
+      badge.className = "status-badge";
+      
+      if (type === "escanear") badge.classList.add("status-scanning");
+      if (type === "pendente") badge.classList.add("status-pending");
+      if (type === "sucesso")  badge.classList.add("status-success");
+      if (type === "falha")    badge.classList.add("status-failed");
+
+      badge.innerText = text;
+    }
+
+    function restartScan() {
+      document.getElementById("transactionCard").style.display = "none";
+      document.getElementById("payButton").style.display = "none";
+      document.getElementById("payButton").disabled = false;
+      document.getElementById("payButton").innerText = "CONFIRMAR PAGAMENTO";
+      document.getElementById("reader-container").style.display = "flex";
+      document.getElementById("hudHint").innerText = "Aponte para o QR Code ou Código de Barras";
+      
+      updateStatus("escanear", "Lendo...");
+      startScanner();
+    }
+
+    window.addEventListener("DOMContentLoaded", startScanner);
+  </script>
+</body>
+</html>
